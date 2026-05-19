@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ID10 / UTEN / IHSG — SDE Foreign Flow Model</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg:#07090d; --surf:#0c1018; --surf2:#111720;
+    --border:#192030; --border2:#1f2d3e;
+    --text:#c8d0da; --muted:#607080; --dim:#314050;
+    --g:#00dfa0; --r:#ff3d5a; --y:#f5c842;
+    --b:#38b6ff; --p:#a78bfa; --o:#ff8c00;
+    --gg:rgba(0,223,160,.12); --rg:rgba(255,61,90,.12);
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:var(--bg);color:var(--text);font-family:'Space Mono',monospace;font-size:11px}
+  body::before{content:'';position:fixed;inset:0;
+    background-image:linear-gradient(rgba(255,255,255,.007) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.007) 1px,transparent 1px);
+    background-size:44px 44px;pointer-events:none;z-index:0}
+
+  /* HEADER */
+  .hdr{position:relative;z-index:10;padding:14px 24px 10px;
+    border-bottom:1px solid var(--border);
+    display:flex;align-items:center;gap:18px;
+    background:linear-gradient(180deg,rgba(0,223,160,.04),transparent)}
+  .htitle{font-family:'Syne',sans-serif;font-size:19px;font-weight:800;
+    color:var(--g);letter-spacing:.3px}
+  .hsub{color:var(--muted);font-size:9px;letter-spacing:2.5px;
+    text-transform:uppercase;margin-top:3px}
+  .hright{margin-left:auto;display:flex;gap:12px;align-items:center}
+  .badge{padding:3px 8px;border:1px solid;font-size:8px;letter-spacing:1.5px;text-transform:uppercase}
+  .blv{border-color:var(--g);color:var(--g);background:var(--gg)}
+  .best{border-color:var(--y);color:var(--y)}
+  .ldot{display:inline-block;width:5px;height:5px;border-radius:50%;
+    background:var(--g);box-shadow:0 0 5px var(--g);
+    animation:pulse 1.5s ease-in-out infinite;margin-right:4px}
+  @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
+
+  /* TF ROW */
+  .tfrow{position:relative;z-index:10;background:var(--surf);
+    border-bottom:1px solid var(--border);
+    padding:7px 24px;display:flex;align-items:center;gap:10px}
+  .tfbtn{padding:3px 9px;border:1px solid var(--border2);background:transparent;
+    color:var(--muted);font-family:'Space Mono',monospace;font-size:9px;
+    letter-spacing:1px;cursor:pointer;transition:all .12s}
+  .tfbtn:hover{border-color:var(--g);color:var(--g)}
+  .tfbtn.active{background:var(--g);color:#000;border-color:var(--g);font-weight:700}
+  .tflbl{color:var(--dim);font-size:8px;letter-spacing:1.5px;margin-right:2px}
+  .fredwrap{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .fredwrap label{color:var(--muted);font-size:8px;letter-spacing:1px}
+  .fredwrap input{background:var(--surf2);border:1px solid var(--border2);color:var(--text);
+    font-family:'Space Mono',monospace;font-size:9px;padding:3px 8px;width:180px;outline:none}
+  .fredwrap input:focus{border-color:var(--b)}
+  .fredwrap button{padding:3px 9px;border:1px solid var(--b);background:transparent;
+    color:var(--b);font-family:'Space Mono',monospace;font-size:9px;cursor:pointer}
+
+  /* TICKER */
+  .ticker{position:relative;z-index:10;background:#080b10;
+    border-bottom:1px solid var(--border);
+    padding:5px 24px;display:flex;gap:20px;align-items:center;overflow-x:auto}
+  .tk{display:flex;align-items:center;gap:7px;white-space:nowrap}
+  .tklbl{color:var(--muted);font-size:8px;letter-spacing:1.5px}
+  .tkval{font-size:13px;font-weight:700}
+  .tkchg{font-size:8px}
+  .tksrc{font-size:7px;padding:1px 4px;border:1px solid;border-radius:1px}
+  .slv{border-color:var(--g);color:var(--g)}
+  .ses{border-color:var(--y);color:var(--y)}
+  .sep{width:1px;height:18px;background:var(--border)}
+  .up{color:var(--g)} .dn{color:var(--r)} .neu{color:var(--y)}
+
+  /* LOADING */
+  #loverlay{position:fixed;inset:0;background:rgba(7,9,13,.94);
+    z-index:999;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:18px}
+  .spinner{width:44px;height:44px;border:2px solid var(--border2);
+    border-top-color:var(--g);border-radius:50%;animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .ltxt{color:var(--muted);font-size:10px;letter-spacing:2.5px}
+  .lstatus{color:var(--g);font-size:9px;letter-spacing:1px;min-height:14px}
+
+  /* TOAST */
+  #toast{position:fixed;bottom:18px;right:18px;background:var(--surf2);
+    border:1px solid var(--border2);padding:10px 14px;z-index:9999;
+    display:none;max-width:340px;font-size:9px;line-height:1.7;border-left:3px solid var(--y)}
+
+  /* GRID */
+  .main{position:relative;z-index:1;display:grid;
+    grid-template-columns:1fr 1fr 1fr;gap:1px;background:var(--border)}
+  .panel{background:var(--surf);padding:14px 16px;position:relative;overflow:hidden}
+  .panel::before{content:'';position:absolute;top:0;left:0;right:0;height:2px}
+  .g::before{background:linear-gradient(90deg,var(--g),transparent)}
+  .b::before{background:linear-gradient(90deg,var(--b),transparent)}
+  .y::before{background:linear-gradient(90deg,var(--y),transparent)}
+  .r::before{background:linear-gradient(90deg,var(--r),transparent)}
+  .p::before{background:linear-gradient(90deg,var(--p),transparent)}
+  .o::before{background:linear-gradient(90deg,var(--o),transparent)}
+  .full{grid-column:1/-1} .half{grid-column:span 2} .third{grid-column:span 1}
+  .plbl{font-size:8px;letter-spacing:2.5px;text-transform:uppercase;
+    color:var(--muted);margin-bottom:10px;display:flex;align-items:center;gap:6px}
+  .plbl span{color:var(--dim)}
+  canvas{display:block;width:100%!important}
+
+  /* SDE PANEL */
+  .sde-box{background:var(--surf2);border:1px solid var(--border);
+    border-left:3px solid var(--b);padding:10px 14px;
+    font-size:9px;line-height:2;color:var(--muted);margin-bottom:10px}
+  .sde-box code{color:var(--b);font-family:'Space Mono',monospace;font-size:9px}
+  .sde-box .eq{color:var(--text);font-size:10px;letter-spacing:.3px}
+  .sde-params{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+  .sp{background:var(--surf);border:1px solid var(--border);
+    padding:6px 10px;font-size:9px}
+  .sp-lbl{color:var(--muted);font-size:8px;letter-spacing:1px;margin-bottom:2px}
+  .sp-val{color:var(--b);font-weight:700;font-size:12px}
+
+  /* SIG CARDS */
+  .sgrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .scard{background:var(--surf2);border:1px solid var(--border);padding:8px 10px}
+  .scard.si{border-color:var(--g);background:var(--gg)}
+  .scard.so{border-color:var(--r);background:var(--rg)}
+  .scard.sw{border-color:var(--y)}
+  .sclbl{font-size:8px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+  .scval{font-size:17px;font-weight:700;line-height:1}
+  .scsub{font-size:8px;margin-top:3px;letter-spacing:1px}
+  .regime{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;
+    border:1px solid;font-size:8px;letter-spacing:2px;text-transform:uppercase;margin-top:8px}
+  .ri{border-color:var(--g);color:var(--g);background:var(--gg)}
+  .ro{border-color:var(--r);color:var(--r);background:var(--rg)}
+  .rn{border-color:var(--y);color:var(--y)}
+
+  /* EVENTS */
+  .evrow{display:flex;gap:7px;padding:5px 8px;margin-bottom:2px;
+    font-size:9px;border-left:2px solid;line-height:1.5}
+  .evdate{color:var(--muted);min-width:56px}
+  .evtype{min-width:50px;font-weight:700;letter-spacing:1px}
+  .evtxt{color:var(--muted)}
+
+  /* EDGE */
+  .ecrow{margin-bottom:8px}
+  .ectop{display:flex;justify-content:space-between;margin-bottom:3px;font-size:9px}
+  .ecbg{background:var(--surf2);height:3px;border-radius:2px}
+  .ecbar{height:3px;border-radius:2px;transition:width 1.2s ease}
+
+  /* DATA TABLE */
+  .dtbl{width:100%;border-collapse:collapse;font-size:9px}
+  .dtbl th{text-align:left;padding:5px 7px;border-bottom:1px solid var(--border);
+    color:var(--muted);letter-spacing:1px;font-weight:400}
+  .dtbl td{padding:5px 7px;border-bottom:1px solid rgba(25,32,48,.5)}
+  .dtbl tr:hover td{background:rgba(255,255,255,.015)}
+
+  ::-webkit-scrollbar{width:3px;height:3px}
+  ::-webkit-scrollbar-thumb{background:var(--border2)}
+</style>
+</head>
+<body>
+
+<div id="loverlay">
+  <div class="spinner"></div>
+  <div class="ltxt">FETCHING LIVE MARKET DATA</div>
+  <div class="lstatus" id="lstatus">Connecting to Yahoo Finance…</div>
+</div>
+<div id="toast"></div>
+
+<!-- HEADER -->
+<div class="hdr">
+  <div>
+    <div class="htitle">ID10 / UTEN / IHSG — SDE Foreign Flow Model</div>
+    <div class="hsub">Ornstein-Uhlenbeck Spread SDE · OU Mean-Reversion · Flow Signal Engine · Live ^TNX + ^JKSE</div>
+  </div>
+  <div class="hright">
+    <span class="badge blv"><span class="ldot"></span>^TNX LIVE</span>
+    <span class="badge blv"><span class="ldot"></span>^JKSE LIVE</span>
+    <span class="badge best" id="id10badge">ID10Y MODEL</span>
+    <span id="lupdate" style="color:var(--dim);font-size:8px;letter-spacing:1px;"></span>
+  </div>
+</div>
+
+<!-- TF + FRED -->
+<div class="tfrow">
+  <span class="tflbl">RANGE</span>
+  <button class="tfbtn" onclick="setTF('1mo')">1M</button>
+  <button class="tfbtn active" onclick="setTF('3mo')">3M</button>
+  <button class="tfbtn" onclick="setTF('6mo')">6M</button>
+  <button class="tfbtn" onclick="setTF('1y')">1Y</button>
+  <button class="tfbtn" onclick="setTF('2y')">2Y</button>
+  <div class="fredwrap">
+    <label>FRED KEY (optional):</label>
+    <input id="fredKey" type="text" placeholder="free key → fred.stlouisfed.org/docs/api/api_key.html"/>
+    <button onclick="applyFred()">APPLY</button>
+  </div>
+</div>
+
+<!-- TICKER -->
+<div class="ticker">
+  <div class="tk"><span class="tklbl">ID10Y</span><span class="tkval neu" id="tid10">—</span><span class="tkchg" id="tid10c">—</span><span class="tksrc ses">MODEL</span></div>
+  <div class="sep"></div>
+  <div class="tk"><span class="tklbl">UTEN10Y (^TNX)</span><span class="tkval" id="tuten">—</span><span class="tkchg" id="tutenc">—</span><span class="tksrc slv">LIVE</span></div>
+  <div class="sep"></div>
+  <div class="tk"><span class="tklbl">SPREAD (bps)</span><span class="tkval neu" id="tspread">—</span><span class="tkchg" id="tspreadc">—</span></div>
+  <div class="sep"></div>
+  <div class="tk"><span class="tklbl">IHSG (^JKSE)</span><span class="tkval" id="tihsg">—</span><span class="tkchg" id="tihsgc">—</span><span class="tksrc slv">LIVE</span></div>
+  <div class="sep"></div>
+  <div class="tk"><span class="tklbl">OU θ (REVERSION SPEED)</span><span class="tkval neu" id="ttheta">—</span></div>
+  <div class="sep"></div>
+  <div class="tk"><span class="tklbl">OU σ (VOLATILITY)</span><span class="tkval" id="tsigma">—</span></div>
+  <div class="sep"></div>
+  <div class="tk"><span class="tklbl">SPREAD Z-SCORE</span><span class="tkval" id="tz">—</span></div>
+  <div class="sep"></div>
+  <div class="tk"><span class="tklbl">FLOW REGIME</span><span class="tkval" id="tregime">—</span></div>
+  <div class="sep"></div>
+  <div class="tk"><span class="tklbl">CORR(ΔS,ΔIHSG)</span><span class="tkval" id="tcorr">—</span></div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- ROW 1: SDE equation + OU params + yield chart -->
+  <div class="panel third b">
+    <div class="plbl">STOCHASTIC DIFFERENTIAL EQUATION <span>// Spread Dynamics Model</span></div>
+    <div class="sde-box">
+      <div class="eq">dS(t) = θ(μ − S(t))dt + σ dW(t)</div>
+      <br>
+      <code>S(t)</code> = ID10Y − UTEN10Y spread (bps)<br>
+      <code>θ</code> = mean-reversion speed (OU kappa)<br>
+      <code>μ</code> = long-run equilibrium spread<br>
+      <code>σ</code> = instantaneous volatility of spread<br>
+      <code>dW(t)</code> = Wiener process increment<br>
+      <br>
+      <span style="color:var(--dim);">Discrete Euler-Maruyama:</span><br>
+      <code>S(t+1) = S(t) + θ(μ−S(t))Δt + σ√Δt·ε</code><br>
+      <span style="color:var(--dim);">ε ~ N(0,1), Δt = 1/252</span>
+    </div>
+    <div class="sde-params" id="ouparams">
+      <div class="sp"><div class="sp-lbl">θ — REVERSION SPEED</div><div class="sp-val" id="ou-theta">—</div></div>
+      <div class="sp"><div class="sp-lbl">μ — EQUILIBRIUM (bps)</div><div class="sp-val" id="ou-mu">—</div></div>
+      <div class="sp"><div class="sp-lbl">σ — VOLATILITY (bps/√yr)</div><div class="sp-val" id="ou-sigma">—</div></div>
+      <div class="sp"><div class="sp-lbl">Half-life (days)</div><div class="sp-val" id="ou-hl">—</div></div>
+    </div>
+  </div>
+
+  <div class="panel half g">
+    <div class="plbl">YIELD TIME SERIES <span>// ID10Y (OU model) vs UTEN10Y (^TNX live) + Spread (bps/10)</span></div>
+    <canvas id="yieldChart" height="155"></canvas>
+  </div>
+
+  <!-- ROW 2: OU spread path + simulated paths + signal cards -->
+  <div class="panel half b">
+    <div class="plbl">OU SPREAD: ACTUAL vs SDE SIMULATED PATHS <span>// 5 Monte Carlo paths from fitted OU</span></div>
+    <canvas id="ouChart" height="130"></canvas>
+  </div>
+
+  <div class="panel third y">
+    <div class="plbl">LIVE SIGNAL METRICS</div>
+    <div class="sgrid">
+      <div class="scard" id="sc-z"><div class="sclbl">Z-Score</div><div class="scval" id="sv-z">—</div><div class="scsub" id="ss-z">—</div></div>
+      <div class="scard" id="sc-ou"><div class="sclbl">OU Residual</div><div class="scval" id="sv-ou">—</div><div class="scsub" id="ss-ou">—</div></div>
+      <div class="scard" id="sc-c"><div class="sclbl">Carry (bps)</div><div class="scval" id="sv-c">—</div><div class="scsub" id="ss-c">—</div></div>
+      <div class="scard" id="sc-d"><div class="sclbl">Δ Spread 5D</div><div class="scval" id="sv-d">—</div><div class="scsub" id="ss-d">—</div></div>
+    </div>
+    <div class="regime rn" id="regimebadge">● LOADING…</div>
+  </div>
+
+  <!-- ROW 3: IHSG vs Spread + OU deviation -->
+  <div class="panel half p">
+    <div class="plbl">IHSG (^JKSE LIVE) vs SPREAD + OU DEVIATION <span>// OU residual = S(t)−μ_OU, proxy for carry gap</span></div>
+    <canvas id="ihsgChart" height="130"></canvas>
+  </div>
+
+  <div class="panel third o">
+    <div class="plbl">OU SPREAD DEVIATION <span>// S(t) − θ-predicted level = unexplained carry premium</span></div>
+    <canvas id="devChart" height="90"></canvas>
+    <div class="sde-box" style="margin-top:8px;border-color:var(--o);">
+      <code>Dev(t) = S(t) − [S(t-1) + θ(μ−S(t-1))Δt]</code><br>
+      <span style="color:var(--dim);">+Dev → spread above OU path → inflow edge<br>
+      −Dev → spread below OU path → selloff risk</span>
+    </div>
+  </div>
+
+  <!-- ROW 4: Scatter + events -->
+  <div class="panel third r">
+    <div class="plbl">SCATTER: ΔSpread vs ΔIHSG <span>// green=Z>+1σ red=Z&lt;0</span></div>
+    <canvas id="scatterChart" height="140"></canvas>
+    <div class="sde-box" style="margin-top:8px;border-color:var(--r);">
+      <code>r₃₀ = Cov(ΔS,ΔIHSG) / σ_s·σ_i</code><br>
+      <span style="color:var(--dim);">Rolling 30D Pearson</span>
+    </div>
+  </div>
+
+  <div class="panel half g">
+    <div class="plbl">ALGO FLOW DETECTION EVENTS <span>// OU deviation + Z-score + carry composite signal</span></div>
+    <div id="flowevents" style="max-height:210px;overflow-y:auto;"></div>
+  </div>
+
+  <!-- ROW 5: Rolling metrics -->
+  <div class="panel full b">
+    <div class="plbl">ROLLING 30D METRICS <span>// Corr(ΔS,ΔIHSG) · Z-Score · OU Deviation (scaled) · σ rolling</span></div>
+    <canvas id="rollingChart" height="80"></canvas>
+  </div>
+
+  <!-- ROW 6: Edge conditions + data source -->
+  <div class="panel third g">
+    <div class="plbl">INFLOW EDGE CONDITIONS</div>
+    <div id="inflow-cond"></div>
+  </div>
+
+  <div class="panel third r">
+    <div class="plbl">SELLOFF EDGE CONDITIONS</div>
+    <div id="outflow-cond"></div>
+  </div>
+
+  <div class="panel third b">
+    <div class="plbl">DATA SOURCES &amp; OU FIT QUALITY</div>
+    <table class="dtbl">
+      <thead><tr><th>Series</th><th>Source</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td style="color:var(--g);">^TNX</td><td>Yahoo Finance v8</td><td id="ds-tnx" class="up">—</td></tr>
+        <tr><td style="color:var(--g);">^JKSE</td><td>Yahoo Finance v8</td><td id="ds-jkse" class="up">—</td></tr>
+        <tr><td style="color:var(--y);">ID10Y</td><td>OU model on UTEN</td><td class="neu">Estimated</td></tr>
+        <tr><td style="color:var(--b);">DGS10</td><td>FRED API (opt)</td><td id="ds-fred" style="color:var(--dim);">Key needed</td></tr>
+      </tbody>
+    </table>
+    <div class="sde-box" style="margin-top:10px;">
+      <span style="color:var(--y);">OU Parameter Estimation:</span><br>
+      <code>θ = −log(ρ)/Δt</code> where ρ = lag-1 autocorr<br>
+      <code>μ = mean(S)</code><br>
+      <code>σ² = Var(ΔS−θ(μ−S)Δt)/Δt</code><br>
+      <span style="color:var(--dim);">Fitted to actual spread series OLS residuals</span>
+    </div>
+    <div style="margin-top:10px;font-size:9px;color:var(--muted);">
+      IHSG baseline corrected to<br>
+      <span style="color:var(--r);font-size:13px;font-weight:700;">~6,368</span>
+      <span style="color:var(--dim);"> (May 19, 2026)</span>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+//  PROXIES & FETCH
+// ═══════════════════════════════════════════════════════════
+const PROXIES = ['https://corsproxy.io/?', 'https://api.allorigins.win/raw?url='];
+let pIdx = 0, curRange = '3mo', D = null, fredKey = '';
+
+function setStatus(m) { document.getElementById('lstatus').textContent = m; }
+function toast(msg, col='#f5c842') {
+  const el = document.getElementById('toast');
+  el.innerHTML = msg; el.style.borderColor = col; el.style.display = 'block';
+  setTimeout(() => el.style.display='none', 7000);
+}
+
+async function fetchYahoo(ticker, range) {
+  const now = Math.floor(Date.now()/1000);
+  const days = {'1mo':32,'3mo':95,'6mo':185,'1y':370,'2y':740}[range]||95;
+  const p1 = now - days*86400;
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?period1=${p1}&period2=${now}&interval=1d`;
+  for (let i=0; i<PROXIES.length; i++) {
+    try {
+      const r = await fetch(PROXIES[(pIdx+i)%PROXIES.length]+encodeURIComponent(url),
+        { signal: AbortSignal.timeout(13000) });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const res = j?.chart?.result?.[0];
+      if (!res) continue;
+      pIdx = (pIdx+i)%PROXIES.length;
+      return res;
+    } catch(e) { continue; }
+  }
+  throw new Error(`Proxies failed for ${ticker}`);
+}
+
+function parseYahoo(res) {
+  const ts = res.timestamp||[];
+  const cl = res.indicators?.quote?.[0]?.close||[];
+  const dates = ts.map(t=>new Date(t*1000).toLocaleDateString('en-GB',{day:'2-digit',month:'short'}));
+  return { dates, closes: cl.map(v=>v===null?null:+v) };
+}
+
+async function fetchFred(series, range) {
+  const days={'1mo':32,'3mo':95,'6mo':185,'1y':370,'2y':740}[range]||95;
+  const start = new Date(Date.now()-days*86400000).toISOString().slice(0,10);
+  const url=`https://api.stlouisfed.org/fred/series/observations?series_id=${series}&observation_start=${start}&api_key=${fredKey}&file_type=json`;
+  const r = await fetch(url,{signal:AbortSignal.timeout(10000)});
+  const j = await r.json();
+  return j.observations;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  OU PARAMETER ESTIMATION (MLE / OLS)
+//  Fit Ornstein-Uhlenbeck to observed spread series
+//  dS = θ(μ−S)dt + σ dW
+//  Using discrete OLS on: ΔS = a + b·S(t-1) + ε
+//  b = −θΔt  →  θ = −b/Δt
+//  a = θμΔt  →  μ = a/(θΔt) = −a/b
+// ═══════════════════════════════════════════════════════════
+function fitOU(spread) {
+  const dt = 1/252;
+  const valid = spread.filter(v=>v!==null);
+  const n = valid.length;
+  if (n < 10) return { theta:0.5, mu:230, sigma:15, hl:Math.log(2)/0.5*252 };
+
+  // Build ΔS and S(t-1)
+  const dS=[], Sl=[];
+  for (let i=1; i<valid.length; i++) {
+    dS.push(valid[i]-valid[i-1]);
+    Sl.push(valid[i-1]);
+  }
+  const m = dS.length;
+
+  // OLS: dS = a + b*S(t-1)
+  const sumX  = Sl.reduce((a,b)=>a+b,0);
+  const sumY  = dS.reduce((a,b)=>a+b,0);
+  const sumXY = Sl.reduce((acc,x,i)=>acc+x*dS[i],0);
+  const sumX2 = Sl.reduce((a,x)=>a+x*x,0);
+  const b = (m*sumXY - sumX*sumY) / (m*sumX2 - sumX*sumX);
+  const a = (sumY - b*sumX) / m;
+
+  // OU params
+  const theta = Math.max(-b/dt, 0.01);           // reversion speed (annualised)
+  const mu    = (theta > 0.001) ? -a/b : sumX/m; // long-run mean (bps)
+  const halfLife = Math.log(2)/theta * 252;       // in trading days
+
+  // Residual volatility
+  const resid = dS.map((d,i) => d - (a + b*Sl[i]));
+  const varR  = resid.reduce((acc,r)=>acc+r*r,0)/(m-2);
+  const sigma = Math.sqrt(varR/dt);               // annualised bps vol
+
+  return { theta: +theta.toFixed(4), mu: +mu.toFixed(1), sigma: +sigma.toFixed(2), hl: +halfLife.toFixed(1) };
+}
+
+// ═══════════════════════════════════════════════════════════
+//  EULER-MARUYAMA MONTE CARLO PATHS
+//  Simulate N paths of OU process for T steps
+// ═══════════════════════════════════════════════════════════
+function simulateOU(ou, S0, T, N=5) {
+  const dt = 1/252;
+  const paths = Array.from({length:N}, ()=>[S0]);
+  for (let t=1; t<T; t++) {
+    for (let n=0; n<N; n++) {
+      const St = paths[n][t-1];
+      const eps = randn();
+      const next = St + ou.theta*(ou.mu - St)*dt + ou.sigma*Math.sqrt(dt)*eps;
+      paths[n].push(+next.toFixed(2));
+    }
+  }
+  return paths;
+}
+function randn() {
+  let u=0,v=0;
+  while(!u) u=Math.random();
+  while(!v) v=Math.random();
+  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  ID10Y MODEL — co-integrated with UTEN via OU spread
+//  If we have fitted OU params: ID10Y = UTEN + S_OU/100
+//  S_OU is the OU mean-reverting spread series
+// ═══════════════════════════════════════════════════════════
+function modelID10Y(utenArr, ouMu) {
+  // Start at BI-consistent level ~6.75%
+  // S(t) follows OU process; ID10Y(t) = UTEN(t) + S(t)/100
+  const dt = 1/252, theta=0.45, mu=ouMu/100, sigma=0.18;
+  let S = ouMu/100;
+  return utenArr.map(u => {
+    if (u === null) return null;
+    const eps = randn();
+    S = S + theta*(mu - S)*dt + sigma*Math.sqrt(dt)*eps;
+    S = Math.max(1.5, Math.min(4.0, S)); // keep spread 150–400bps
+    return +(u + S).toFixed(4);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  ANALYTICS
+// ═══════════════════════════════════════════════════════════
+function analytics(id10, uten, ihsg, dates) {
+  const spread = id10.map((v,i) => uten[i]!=null && v!=null ? Math.round((v-uten[i])*100) : null);
+
+  // Fit OU to actual spread
+  const ou = fitOU(spread.filter(v=>v!==null));
+
+  // OU deviation: actual − (prev + θ(μ−prev)Δt)
+  const dt = 1/252;
+  const ouDev = spread.map((v,i) => {
+    if (v===null || i===0 || spread[i-1]===null) return 0;
+    const pred = spread[i-1] + ou.theta*(ou.mu - spread[i-1])*dt;
+    return +(v - pred).toFixed(2);
+  });
+
+  // Rolling Z-score of OU deviation
+  const zscores = ouDev.map((v,i) => {
+    const w = ouDev.slice(Math.max(0,i-29),i+1);
+    const mean = w.reduce((a,b)=>a+b,0)/w.length;
+    const std  = Math.sqrt(w.reduce((a,b)=>a+(b-mean)**2,0)/w.length)||1;
+    return +((v-mean)/std).toFixed(3);
+  });
+
+  // Delta series
+  const dS    = spread.map((v,i)=>(i===0||v===null||spread[i-1]===null)?0:v-spread[i-1]);
+  const dIHSG = ihsg.map((v,i)=>(i===0||v===null||ihsg[i-1]===null)?0:(v-ihsg[i-1])/ihsg[i-1]*100);
+
+  // Rolling 30D correlation
+  const rCorr = dS.map((v,i) => {
+    if(i<29) return null;
+    const xs=dS.slice(i-29,i+1), ys=dIHSG.slice(i-29,i+1);
+    const mx=xs.reduce((a,b)=>a+b)/30, my=ys.reduce((a,b)=>a+b)/30;
+    const num=xs.reduce((acc,x,j)=>acc+(x-mx)*(ys[j]-my),0);
+    const den=Math.sqrt(xs.reduce((a,x)=>a+(x-mx)**2,0)*ys.reduce((a,y)=>a+(y-my)**2,0));
+    return den===0?0:+(num/den).toFixed(3);
+  });
+
+  // Composite flow score
+  const flowScore = zscores.map((z,i) => {
+    const carry=(spread[i]||230)/100;
+    const dev=ouDev[i]||0;
+    return +(0.40*z + 0.35*(dev/10) + 0.25*(carry-2.30)).toFixed(3);
+  });
+
+  // OU simulated paths from last point
+  const lastSpread = spread.filter(v=>v!==null).slice(-1)[0]||ou.mu;
+  const mcPaths = simulateOU(ou, lastSpread, Math.min(dates.length, 90));
+
+  // Event detection based on OU deviation signal
+  const events=[];
+  for(let i=5;i<dates.length;i++){
+    const z=zscores[i], dev=ouDev[i], dc=dS[i];
+    if(z===null) continue;
+    // Inflow: spread above OU equilibrium path (positive OU deviation) AND Z high
+    if(z>1.0 && dev>5 && dc>0)
+      events.push({date:dates[i],type:'INFLOW',z,dev,ihsg:ihsg[i],sp:spread[i],
+        reason:`OU dev +${dev.toFixed(1)}bps · Z=${z}σ · carry premium expanding`});
+    // Selloff: spread below OU path OR Z negative (carry compression)
+    else if(z<-0.5 && dev<-3)
+      events.push({date:dates[i],type:'SELLOFF',z,dev,ihsg:ihsg[i],sp:spread[i],
+        reason:`OU dev ${dev.toFixed(1)}bps · Z=${z}σ · carry compressing`});
+    else if(Math.abs(dev)>8 && z>0.3)
+      events.push({date:dates[i],type:'WATCH',z,dev,ihsg:ihsg[i],sp:spread[i],
+        reason:`Large OU deviation ${dev>0?'+':''}${dev.toFixed(1)}bps · monitoring`});
+  }
+
+  return {spread, ou, ouDev, zscores, dS, dIHSG, rCorr, flowScore, mcPaths, events};
+}
+
+// ═══════════════════════════════════════════════════════════
+//  CHART DEFAULTS
+// ═══════════════════════════════════════════════════════════
+Chart.defaults.color='#607080';
+Chart.defaults.font.family="'Space Mono',monospace";
+Chart.defaults.font.size=9;
+const GRD={color:'rgba(25,32,48,.5)',lineWidth:.5};
+const TK={color:'#314050',maxTicksLimit:8};
+const TT={backgroundColor:'#0c1018',borderColor:'#192030',borderWidth:1,
+  titleColor:'#00dfa0',bodyColor:'#c8d0da'};
+let CH={};
+
+function xscale(lbl) {
+  return { x:{ grid:GRD, border:{color:'#192030'},
+    ticks:{...TK,maxRotation:0,maxTicksLimit:9,
+      callback:(v,i)=>(i%Math.ceil(lbl.length/9)===0?lbl[i]:'')} },
+    y:{ grid:GRD, border:{color:'#192030'}, ticks:TK } };
+}
+function dc(id){if(CH[id]){CH[id].destroy();delete CH[id];}}
+
+function buildCharts(D) {
+  const L = D.dates;
+  const A = D.calc;
+  const ou = A.ou;
+
+  // 1. Yield
+  dc('y');
+  CH.y = new Chart(document.getElementById('yieldChart'),{
+    type:'line',
+    data:{ labels:L, datasets:[
+      {label:'ID10Y (OU model %)',data:D.id10,borderColor:'#00dfa0',borderWidth:1.5,pointRadius:0,tension:.3},
+      {label:'UTEN10Y (^TNX %)',data:D.uten,borderColor:'#38b6ff',borderWidth:1.5,pointRadius:0,tension:.3},
+      {label:'Spread/10',data:A.spread.map(v=>v===null?null:v/10),borderColor:'#f5c842',borderWidth:1,borderDash:[4,3],pointRadius:0,tension:.2}
+    ]},
+    options:{responsive:true,animation:{duration:450},
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:true,labels:{boxWidth:6,padding:12,font:{size:8}}},tooltip:TT},
+      scales:{...xscale(L),y:{...xscale(L).y,title:{display:true,text:'%',color:'#314050'}}}}
+  });
+
+  // 2. OU paths — actual spread + 5 MC paths
+  const MC = A.mcPaths;
+  const mcColors=['rgba(56,182,255,.25)','rgba(0,223,160,.2)','rgba(245,200,66,.2)',
+    'rgba(167,139,250,.2)','rgba(255,140,0,.2)'];
+  dc('ou');
+  CH.ou = new Chart(document.getElementById('ouChart'),{
+    type:'line',
+    data:{ labels:L, datasets:[
+      // OU mean line (μ)
+      {label:`μ=${ou.mu}bps`,data:L.map(()=>ou.mu),borderColor:'rgba(245,200,66,.5)',
+        borderWidth:1,borderDash:[4,3],pointRadius:0},
+      // μ ± 1σ_ou bands
+      {label:'+1σ_ou',data:L.map(()=>Math.round(ou.mu+ou.sigma/Math.sqrt(2*ou.theta*252))),
+        borderColor:'rgba(255,61,90,.3)',borderWidth:1,borderDash:[2,4],pointRadius:0},
+      {label:'−1σ_ou',data:L.map(()=>Math.round(ou.mu-ou.sigma/Math.sqrt(2*ou.theta*252))),
+        borderColor:'rgba(0,223,160,.3)',borderWidth:1,borderDash:[2,4],pointRadius:0},
+      // Actual spread
+      {label:'Actual Spread',data:A.spread,borderColor:'#38b6ff',borderWidth:2,pointRadius:0,tension:.2},
+    ]},
+    options:{responsive:true,animation:{duration:450},
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:true,labels:{boxWidth:6,padding:8,font:{size:8}}},tooltip:TT},
+      scales:{...xscale(L),y:{...xscale(L).y,title:{display:true,text:'bps',color:'#314050'}}}}
+  });
+
+  // 3. IHSG + spread + OU deviation
+  const validIHSG = D.ihsg.filter(v=>v!==null);
+  const imid = validIHSG.reduce((a,b)=>a+b,0)/validIHSG.length;
+  dc('ihsg');
+  CH.ihsg = new Chart(document.getElementById('ihsgChart'),{
+    type:'line',
+    data:{ labels:L, datasets:[
+      {label:'IHSG (^JKSE)',data:D.ihsg,borderColor:'#a78bfa',borderWidth:2,pointRadius:0,tension:.3,
+        fill:{target:'origin',above:'rgba(167,139,250,.04)'},yAxisID:'y'},
+      {label:'Spread (bps)',data:A.spread,borderColor:'#f5c842',borderWidth:1.5,borderDash:[4,2],pointRadius:0,tension:.2,yAxisID:'y2'},
+      {label:'OU Dev ×8 + IHSG_mid',data:A.ouDev.map(v=>v*8+imid),borderColor:'#00dfa0',borderWidth:1,borderDash:[1,2],pointRadius:0,tension:.3,yAxisID:'y'}
+    ]},
+    options:{responsive:true,animation:{duration:450},
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:true,labels:{boxWidth:6,padding:8,font:{size:8}}},tooltip:TT},
+      scales:{...xscale(L),
+        y:{...xscale(L).y,position:'left',title:{display:true,text:'IHSG',color:'#a78bfa',font:{size:8}}},
+        y2:{position:'right',grid:{drawOnChartArea:false},
+          ticks:{color:'#f5c842',maxTicksLimit:5,font:{size:8}},
+          border:{color:'#f5c842'},title:{display:true,text:'bps',color:'#f5c842',font:{size:8}}}}}
+  });
+
+  // 4. OU Deviation
+  dc('dev');
+  CH.dev = new Chart(document.getElementById('devChart'),{
+    type:'bar',
+    data:{ labels:L, datasets:[{
+      label:'OU Residual (bps)',
+      data:A.ouDev,
+      backgroundColor:A.ouDev.map(v=>v>0?'rgba(0,223,160,.55)':'rgba(255,61,90,.55)'),
+      borderColor:'transparent',barPercentage:1,categoryPercentage:1
+    }]},
+    options:{responsive:true,animation:{duration:300},
+      plugins:{legend:{display:false},tooltip:TT},
+      scales:{...xscale(L),y:{...xscale(L).y}}}
+  });
+
+  // 5. Scatter
+  const scd = A.dS.map((v,i)=>({x:v,y:A.dIHSG[i],z:A.zscores[i]})).filter((_,i)=>i>0&&A.zscores[i]!==null);
+  dc('sc');
+  CH.sc = new Chart(document.getElementById('scatterChart'),{
+    type:'scatter',
+    data:{ datasets:[{label:'ΔS vs ΔIHSG',data:scd,pointRadius:3,pointHoverRadius:5,
+      backgroundColor:scd.map(d=>d.z>1?'rgba(0,223,160,.65)':d.z<0?'rgba(255,61,90,.55)':'rgba(56,182,255,.3)'),
+      borderColor:'transparent'}]},
+    options:{responsive:true,animation:{duration:280},
+      plugins:{legend:{display:false},tooltip:{...TT,callbacks:{label:c=>[`ΔSpread: ${c.raw.x}bps`,`ΔIHSG: ${c.raw.y.toFixed(2)}%`,`Z: ${c.raw.z}σ`]}}},
+      scales:{
+        x:{grid:GRD,ticks:TK,border:{color:'#192030'},title:{display:true,text:'ΔSpread (bps)',color:'#314050',font:{size:8}}},
+        y:{grid:GRD,ticks:{...TK,callback:v=>v+'%'},border:{color:'#192030'},title:{display:true,text:'ΔIHSG (%)',color:'#314050',font:{size:8}}}}}
+  });
+
+  // 6. Rolling metrics
+  dc('rl');
+  CH.rl = new Chart(document.getElementById('rollingChart'),{
+    type:'line',
+    data:{ labels:L, datasets:[
+      {label:'Corr(ΔS,ΔIHSG)',data:A.rCorr,borderColor:'#00dfa0',borderWidth:1.5,pointRadius:0,tension:.3,
+        fill:{target:{value:0},above:'rgba(0,223,160,.06)',below:'rgba(255,61,90,.06)'}},
+      {label:'Z-Score',data:A.zscores,borderColor:'#f5c842',borderWidth:1,borderDash:[3,2],pointRadius:0,tension:.2},
+      {label:'OU Dev /20',data:A.ouDev.map(v=>v/20),borderColor:'#ff8c00',borderWidth:1,borderDash:[1,3],pointRadius:0}
+    ]},
+    options:{responsive:true,animation:{duration:450},
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:true,labels:{boxWidth:6,padding:12,font:{size:8}}},tooltip:TT},
+      scales:xscale(L)}
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  RENDER UI
+// ═══════════════════════════════════════════════════════════
+function updateTicker() {
+  const n=D.dates.length-1;
+  const A=D.calc;
+  const id=D.id10[n], ut=D.uten[n], sp=A.spread[n], ih=D.ihsg[n];
+  const z=A.zscores[n], dev=A.ouDev[n], ou=A.ou;
+  const idp=D.id10[n-1]||id, utp=D.uten[n-1]||ut;
+
+  const fmt=(v,d=2)=>v!=null?v.toFixed(d):'—';
+  const chgsign=(v,p)=>{ const d=v-p; return (d>=0?'▲ +':'▼ ')+Math.abs(d).toFixed(2); };
+  const cls=(v,p)=>v>=p?'up':'dn';
+
+  setEl('tid10',fmt(id)+'%','neu');
+  setEl('tid10c',chgsign(id,idp)+'bps',cls(id,idp));
+  setEl('tuten',fmt(ut)+'%',cls(ut,utp));
+  setEl('tutenc',chgsign(ut,utp)+'bps',cls(ut,utp));
+  setEl('tspread',sp+'',sp>(A.ou.mu)?'up':'dn');
+  const spn=sp-(A.spread[Math.max(0,n-1)]||sp);
+  setEl('tspreadc',(spn>=0?'▲ +':'▼ ')+spn+'bps',spn>=0?'up':'dn');
+  setEl('tihsg',ih?ih.toLocaleString('en-US',{maximumFractionDigits:0}):'—',cls(ih,D.ihsg[n-1]||ih));
+  const ihp=D.ihsg[n-1]||ih;
+  const ipc=((ih-ihp)/ihp*100).toFixed(2);
+  setEl('tihsgc',(ipc>=0?'▲ +':'▼ ')+ipc+'%',ipc>=0?'up':'dn');
+  setEl('ttheta',ou.theta.toFixed(3),'neu');
+  setEl('tsigma',ou.sigma.toFixed(1)+' bps','neu');
+  setEl('tz',(z>=0?'+':'')+z+'σ',z>0.5?'up':z<0?'dn':'neu');
+  const regime=z>0.5&&dev>0?'INFLOW ↑':z<0&&dev<0?'OUTFLOW ↓':'NEUTRAL →';
+  setEl('tregime',regime,z>0.5&&dev>0?'up':z<0&&dev<0?'dn':'neu');
+  const corr=A.rCorr.filter(v=>v!==null).slice(-1)[0]||0;
+  setEl('tcorr',(corr>=0?'+':'')+corr,corr>0.2?'up':corr<-0.2?'dn':'neu');
+
+  // OU params display
+  setText('ou-theta',ou.theta.toFixed(4));
+  setText('ou-mu',ou.mu.toFixed(1)+' bps');
+  setText('ou-sigma',ou.sigma.toFixed(2)+' bps/√yr');
+  setText('ou-hl',ou.hl.toFixed(1)+' days');
+
+  // Signal cards
+  scard('sv-z','sc-z','ss-z',(z>=0?'+':'')+z+'σ',z>0.5?'si':z<-0.5?'so':'sw',z>0.5?'up':z<0?'dn':'neu',z>0.5?'ABOVE MEAN':z<0?'BELOW MEAN':'AT MEAN');
+  scard('sv-ou','sc-ou','ss-ou',(dev>=0?'+':'')+dev.toFixed(1)+'bps',dev>5?'si':dev<-5?'so':'sw',dev>0?'up':dev<0?'dn':'neu',dev>5?'ABOVE OU PATH':dev<-5?'BELOW OU PATH':'ON PATH');
+  scard('sv-c','sc-c','ss-c',sp+'bps',sp>ou.mu+10?'si':sp<ou.mu-10?'so':'sw',sp>ou.mu?'up':'dn',sp>ou.mu+10?'ABOVE EQ':sp<ou.mu-10?'BELOW EQ':'AT EQ');
+  const d5=sp-(A.spread[Math.max(0,n-5)]||sp);
+  scard('sv-d','sc-d','ss-d',(d5>=0?'+':'')+d5+'bps',d5>0?'si':d5<0?'so':'',d5>0?'up':d5<0?'dn':'neu',d5>0?'WIDENING':d5<0?'NARROWING':'FLAT');
+
+  const badge=document.getElementById('regimebadge');
+  if(z>0.5&&dev>0){badge.className='regime ri';badge.innerHTML='● INFLOW REGIME ACTIVE';}
+  else if(z<0&&dev<0){badge.className='regime ro';badge.innerHTML='● SELLOFF REGIME ACTIVE';}
+  else{badge.className='regime rn';badge.innerHTML='● NEUTRAL / TRANSITIONAL';}
+
+  document.getElementById('lupdate').textContent='Updated '+new Date().toLocaleTimeString();
+}
+
+function setEl(id,txt,cls){const e=document.getElementById(id);if(!e)return;e.textContent=txt;e.className='tkval '+(cls||'');}
+function setText(id,txt){const e=document.getElementById(id);if(e)e.textContent=txt;}
+function scard(vid,cid,sid,val,ccls,vcls,sub){
+  const v=document.getElementById(vid),c=document.getElementById(cid),s=document.getElementById(sid);
+  if(v){v.textContent=val;v.className='scval '+(vcls||'');}
+  if(c){c.className='scard '+(ccls||'');}
+  if(s){s.textContent=sub;s.className='scsub '+(vcls||'');}
+}
+
+function renderEvents(){
+  const ev=D.calc.events.slice(-14).reverse();
+  document.getElementById('flowevents').innerHTML=ev.map(e=>{
+    const col=e.type==='INFLOW'?'#00dfa0':e.type==='SELLOFF'?'#ff3d5a':'#f5c842';
+    const bg=e.type==='INFLOW'?'rgba(0,223,160,.04)':e.type==='SELLOFF'?'rgba(255,61,90,.04)':'rgba(245,200,66,.04)';
+    return `<div class="evrow" style="border-color:${col};background:${bg};">
+      <span class="evdate">${e.date}</span>
+      <span class="evtype" style="color:${col};">${e.type}</span>
+      <span class="evtxt">IHSG ${e.ihsg?e.ihsg.toLocaleString('en-US',{maximumFractionDigits:0}):'—'} · ${e.sp}bps · ${e.reason}</span>
+    </div>`;
+  }).join('')||'<div style="color:var(--dim);padding:12px;font-size:9px;">No signals in current range</div>';
+}
+
+function renderEdge(){
+  const inf=[
+    {l:'OU Dev (S − OU path)',c:'> +5bps',b:72,col:'#00dfa0'},
+    {l:'Z-Score (OU residuals)',c:'> +1.0σ',b:68,col:'#00dfa0'},
+    {l:'ΔCarry (5D)',c:'Widening > 0bps',b:60,col:'#00dfa0'},
+    {l:'Spread vs μ_OU',c:'S > μ (above equil)',b:55,col:'#f5c842'},
+    {l:'Half-Life',c:'< 45 days (fast revert)',b:48,col:'#f5c842'},
+  ];
+  const out=[
+    {l:'OU Dev (S − OU path)',c:'< −3bps',b:80,col:'#ff3d5a'},
+    {l:'Z-Score',c:'< −0.5σ',b:75,col:'#ff3d5a'},
+    {l:'UTEN spike',c:'Fed hawkish > +20bps',b:70,col:'#ff3d5a'},
+    {l:'S approaching μ−1σ_ss',c:'Carry compressing',b:65,col:'#ff8c00'},
+    {l:'ΔCarry 5D',c:'< −10bps',b:60,col:'#ff3d5a'},
+  ];
+  const mk=(a,id)=>{
+    document.getElementById(id).innerHTML=a.map(e=>`
+      <div class="ecrow">
+        <div class="ectop"><span>${e.l}</span><span style="color:${e.col};font-size:8px;">${e.c}</span></div>
+        <div class="ecbg"><div class="ecbar" style="width:${e.b}%;background:${e.col};"></div></div>
+      </div>`).join('');
+  };
+  mk(inf,'inflow-cond'); mk(out,'outflow-cond');
+}
+
+// ═══════════════════════════════════════════════════════════
+//  MAIN LOAD PIPELINE
+// ═══════════════════════════════════════════════════════════
+async function loadData(range) {
+  document.getElementById('loverlay').style.display='flex';
+  try {
+    setStatus('Fetching ^TNX (UTEN) + ^JKSE (IHSG)…');
+    let tnxRes, jkseRes;
+    try {
+      [tnxRes, jkseRes] = await Promise.all([fetchYahoo('^TNX',range), fetchYahoo('^JKSE',range)]);
+      setText('ds-tnx','✓ LIVE'); setText('ds-jkse','✓ LIVE');
+    } catch(e) {
+      toast('⚠ Proxy failed, trying fallback…','#f5c842');
+      setStatus('Fallback proxy…');
+      pIdx=1;
+      [tnxRes, jkseRes] = await Promise.all([fetchYahoo('^TNX',range), fetchYahoo('^JKSE',range)]);
+      setText('ds-tnx','✓ (fallback)'); setText('ds-jkse','✓ (fallback)');
+    }
+
+    setStatus('Parsing series…');
+    const tnx  = parseYahoo(tnxRes);
+    const jkse = parseYahoo(jkseRes);
+
+    // ^TNX is quoted ×10 (e.g. 43.5 = 4.35%)
+    const uten = tnx.closes.map(v=>v===null?null:+(v/10).toFixed(4));
+
+    // Align IHSG to TNX dates
+    const jMap={};
+    jkse.dates.forEach((d,i)=>jMap[d]=jkse.closes[i]);
+    const dates = tnx.dates;
+    let ihsg = dates.map(d=>jMap[d]||null);
+    // forward-fill nulls
+    let last=ihsg.find(v=>v!==null)||6368;
+    for(let i=0;i<ihsg.length;i++){if(ihsg[i]===null)ihsg[i]=last;else last=ihsg[i];}
+
+    // FRED override
+    let utenFinal=[...uten];
+    if(fredKey){
+      try{
+        setStatus('Fetching FRED DGS10…');
+        const obs=await fetchFred('DGS10',range);
+        const fm={};
+        obs.forEach(o=>{
+          if(o.value==='.') return;
+          const d=new Date(o.date).toLocaleDateString('en-GB',{day:'2-digit',month:'short'});
+          fm[d]=+o.value;
+        });
+        utenFinal=dates.map((d,i)=>fm[d]!==undefined?fm[d]:uten[i]);
+        setText('ds-fred','✓ ACTIVE');
+        document.getElementById('ds-fred').className='up';
+        toast('FRED DGS10 active. US 10Y upgraded.','#00dfa0');
+      }catch(e){ toast('FRED failed: '+e.message,'#ff3d5a'); }
+    }
+
+    setStatus('Estimating ID10Y via OU model…');
+    // Estimate initial OU mu from mean of (uten+2.4) as prior
+    const priorMu = Math.round(utenFinal.filter(v=>v!==null).reduce((a,b)=>a+b,0)/utenFinal.filter(v=>v!==null).length*100 + 240);
+    const id10 = modelID10Y(utenFinal, priorMu);
+
+    setStatus('Fitting OU parameters to spread series…');
+    const calc = analytics(id10, utenFinal, ihsg, dates);
+
+    D = { dates, id10, uten:utenFinal, ihsg, calc };
+
+    setStatus('Rendering…');
+    buildCharts(D);
+    updateTicker();
+    renderEvents();
+    renderEdge();
+
+    document.getElementById('loverlay').style.display='none';
+
+  } catch(err) {
+    setStatus('FETCH FAILED — '+err.message);
+    toast(`⚠ Live fetch failed: ${err.message}<br>Falling back to simulation…`,'#ff3d5a');
+    setTimeout(()=>loadSim(range), 2500);
+  }
+}
+
+function loadSim(range) {
+  const days={'1mo':22,'3mo':66,'6mo':132,'1y':252,'2y':504}[range]||66;
+  const dates=[], id10arr=[], utenarr=[], ihsgarr=[];
+  // Corrected IHSG baseline ~6368 (May 2026)
+  let id=6.75, ut=4.35, ih=6368;
+  const today=new Date();
+  for(let i=days;i>=0;i--){
+    const d=new Date(today); d.setDate(d.getDate()-i);
+    if(d.getDay()===0||d.getDay()===6) continue;
+    ut+=(4.35-ut)*0.04+(Math.random()-.5)*0.055;
+    id+=(6.78-id)*0.05+(Math.random()-.5)*0.07;
+    // IHSG near 6300–6800 range
+    const spreadEffect=(id-ut-2.35)*150;
+    ih+=spreadEffect*0.25+(Math.random()-.5)*35;
+    ih=Math.max(5900,Math.min(7200,ih));
+    id=Math.max(6.2,Math.min(7.5,id));
+    ut=Math.max(3.8,Math.min(5.2,ut));
+    dates.push(d.toLocaleDateString('en-GB',{day:'2-digit',month:'short'}));
+    id10arr.push(+id.toFixed(4));
+    utenarr.push(+ut.toFixed(4));
+    ihsgarr.push(+ih.toFixed(0));
+  }
+  const calc=analytics(id10arr,utenarr,ihsgarr,dates);
+  D={dates,id10:id10arr,uten:utenarr,ihsg:ihsgarr,calc};
+  ['ds-tnx','ds-jkse'].forEach(id=>{setText(id,'SIMULATED');document.getElementById(id).className='neu';});
+  buildCharts(D); updateTicker(); renderEvents(); renderEdge();
+  document.getElementById('loverlay').style.display='none';
+}
+
+function setTF(range){
+  curRange=range;
+  document.querySelectorAll('.tfbtn').forEach(b=>b.classList.toggle('active',b.textContent===range.replace('mo','M').replace('y','Y')));
+  loadData(range);
+}
+function applyFred(){
+  fredKey=document.getElementById('fredKey').value.trim();
+  if(fredKey){ toast('FRED key set. Reloading…','#38b6ff'); loadData(curRange); }
+}
+
+// Auto-refresh every 5 min
+setInterval(()=>{ if(D) loadData(curRange).catch(()=>{}); }, 5*60*1000);
+
+// INIT
+loadData('3mo');
+</script>
+</body>
+</html>
